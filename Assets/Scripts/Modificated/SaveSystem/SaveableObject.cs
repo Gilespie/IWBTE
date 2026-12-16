@@ -1,5 +1,8 @@
 using System;
 using UnityEngine;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
 
 /// <summary>
 /// Marks a scene object as part of checkpoint world-state saving.
@@ -14,8 +17,21 @@ public class SaveableObject : MonoBehaviour
 
     private void OnValidate()
     {
+#if UNITY_EDITOR
+        // Do not generate an ID on a prefab asset: every instance would inherit
+        // the same value. Scene prefab instances receive their own override.
+        if (PrefabUtility.IsPartOfPrefabAsset(gameObject))
+            return;
+
+        var source = PrefabUtility.GetCorrespondingObjectFromSource(this);
+        if (source != null && _saveId == source._saveId)
+            _saveId = Guid.NewGuid().ToString("N");
+        else if (string.IsNullOrWhiteSpace(_saveId))
+            _saveId = Guid.NewGuid().ToString("N");
+#else
         if (string.IsNullOrWhiteSpace(_saveId))
             _saveId = Guid.NewGuid().ToString("N");
+#endif
     }
 
     [ContextMenu("Generate New Save ID")]
@@ -54,7 +70,6 @@ public class SaveableObject : MonoBehaviour
         if (state == null || state.Id != _saveId)
             return;
 
-        // Restore the transform while the object is still in its current active state.
         transform.SetPositionAndRotation(state.Position, state.Rotation);
         transform.localScale = state.LocalScale;
 
@@ -65,9 +80,18 @@ public class SaveableObject : MonoBehaviour
             rb.rotation = state.Rotation;
             rb.constraints = state.Constraints;
             rb.useGravity = state.UseGravity;
-            rb.linearVelocity = state.LinearVelocity;
-            rb.angularVelocity = state.AngularVelocity;
             rb.isKinematic = state.IsKinematic;
+
+            if (state.IsKinematic)
+            {
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+            else
+            {
+                rb.linearVelocity = state.LinearVelocity;
+                rb.angularVelocity = state.AngularVelocity;
+            }
         }
 
         if (gameObject.activeSelf != state.IsActive)
