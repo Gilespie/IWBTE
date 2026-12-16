@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 [System.Serializable]
@@ -13,4 +14,7 @@ public class SaveGameData
 
     public bool HasCameraState;
     public Vector3 CameraOffset;
+
+    // Optional for backward compatibility with saves created before world-state saving.
+    public WorldStateCollection WorldState = new WorldStateCollection();
 }
