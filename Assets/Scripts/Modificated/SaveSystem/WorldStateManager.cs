@@ -41,20 +41,26 @@ public static class WorldStateManager
 
         var saveables = FindSaveableObjects(scene);
         var byId = new Dictionary<string, SaveableObject>();
+        var duplicateIds = new HashSet<string>();
 
         foreach (var saveable in saveables)
         {
-            if (string.IsNullOrWhiteSpace(saveable.SaveId))
+            string id = saveable.SaveId;
+            if (string.IsNullOrWhiteSpace(id))
                 continue;
 
-            if (byId.ContainsKey(saveable.SaveId))
+            if (duplicateIds.Contains(id))
+                continue;
+
+            if (byId.ContainsKey(id))
             {
-                Debug.LogError($"Duplicate Save ID '{saveable.SaveId}' in scene '{scene.name}'. Restore skipped for this ID.", saveable);
-                byId.Remove(saveable.SaveId);
+                byId.Remove(id);
+                duplicateIds.Add(id);
+                Debug.LogError($"Duplicate Save ID '{id}' in scene '{scene.name}'. Restore skipped for this ID.", saveable);
                 continue;
             }
 
-            byId.Add(saveable.SaveId, saveable);
+            byId.Add(id, saveable);
         }
 
         // Parents first: child world transforms are then restored relative to the
@@ -63,7 +69,7 @@ public static class WorldStateManager
 
         foreach (var state in collection.Objects)
         {
-            if (state == null || state.SceneName != scene.name)
+            if (state == null || state.SceneName != scene.name || duplicateIds.Contains(state.Id))
                 continue;
 
             if (!byId.TryGetValue(state.Id, out var saveable))
@@ -84,8 +90,8 @@ public static class WorldStateManager
         if (!scene.IsValid() || !scene.isLoaded)
             return result;
 
-        // Resources.FindObjectsOfTypeAll includes inactive scene objects. Filter
-        // out prefab assets and objects belonging to other loaded scenes.
+        // Includes inactive scene objects. Filter out prefab assets and objects
+        // belonging to other loaded scenes.
         foreach (var saveable in Resources.FindObjectsOfTypeAll<SaveableObject>())
         {
             if (saveable == null || saveable.gameObject.scene != scene)
