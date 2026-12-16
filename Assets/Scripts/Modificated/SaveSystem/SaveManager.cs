@@ -18,6 +18,7 @@ public class SaveManager : SingletonBase<SaveManager>
 
     public int MaxUnlockedChapter => _progress.Data.MaxUnlockedChapter;
     public static int PendingChapter = -1;
+
     protected override void Awake()
     {
         base.Awake();
@@ -78,8 +79,13 @@ public class SaveManager : SingletonBase<SaveManager>
             _game.Data.CurrentSceneName != loadedSceneName)
             return;
 
-        foreach (var s in _saveables)
-            s.RestoreState(_game.Data);
+        EnsureWorldStateExists();
+
+        // Restore marked world objects before component-specific saveables such as Character.
+        WorldStateManager.Restore(SceneManager.GetActiveScene(), _game.Data.WorldState);
+
+        foreach (var saveable in _saveables)
+            saveable.RestoreState(_game.Data);
     }
 
     private void HandleCheckpoint(params object[] args)
@@ -87,8 +93,17 @@ public class SaveManager : SingletonBase<SaveManager>
         SaveGame();
     }
 
-    public void Register(ISaveable s) => _saveables.Add(s);
-    public void Unregister(ISaveable s) => _saveables.Remove(s);
+    public void Register(ISaveable saveable)
+    {
+        if (saveable != null && !_saveables.Contains(saveable))
+            _saveables.Add(saveable);
+    }
+
+    public void Unregister(ISaveable saveable)
+    {
+        if (saveable != null)
+            _saveables.Remove(saveable);
+    }
 
     public bool UnlockChapter(int chapterIndex)
     {
@@ -140,24 +155,28 @@ public class SaveManager : SingletonBase<SaveManager>
     {
         _game.Data.IsNewGame = false;
 
-        foreach (var s in _saveables)
-            s.CaptureState(_game.Data);
+        foreach (var saveable in _saveables)
+            saveable.CaptureState(_game.Data);
+
+        EnsureWorldStateExists();
+        var activeScene = SceneManager.GetActiveScene();
+        _game.Data.CurrentSceneName = activeScene.name;
+        _game.Data.WorldState = WorldStateManager.Capture(activeScene);
 
         _game.Save();
     }
 
     public void LoadGame()
     {
-        if (!_game.Exists)
-            return;
+        LoadGame(SceneManager.GetActiveScene().name);
+    }
 
-        _game.Load();
-
-        if (_game.Data.IsNewGame || PendingChapter >= 0)
-            return;
-
-        foreach (var s in _saveables)
-            s.RestoreState(_game.Data);
+    private void EnsureWorldStateExists()
+    {
+        if (_game.Data.WorldState == null)
+            _game.Data.WorldState = new WorldStateCollection();
+        if (_game.Data.WorldState.Objects == null)
+            _game.Data.WorldState.Objects = new List<WorldObjectState>();
     }
 
     public void StartChapter(bool isNewGame, int chapterIndex)
@@ -172,6 +191,7 @@ public class SaveManager : SingletonBase<SaveManager>
         d.IntroPlayed = !isNewGame;
         d.IsAlive = true;
 
+        EnsureWorldStateExists();
         _game.Save();
     }
 
@@ -188,6 +208,10 @@ public class SaveManager : SingletonBase<SaveManager>
 
         if (!string.IsNullOrEmpty(sceneName))
             d.CurrentSceneName = sceneName;
+
+        // A scene transition spawn is not a checkpoint snapshot. Do not capture
+        // the previous scene's objects here.
+        d.WorldState = new WorldStateCollection();
 
         _game.Save();
     }
